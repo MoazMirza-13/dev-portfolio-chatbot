@@ -275,7 +275,7 @@ export function ChatbotWidget({
             {messages.map((message) => (
               <div
                 key={message.id}
-                className={`flex ${
+                className={`flex mb-4 ${
                   message.isUser ? "justify-end" : "justify-start"
                 }`}
               >
