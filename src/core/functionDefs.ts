@@ -14,7 +14,7 @@ export const getPersonalInfoDeclaration = {
 export const getAllReposDeclaration = {
   name: "getAllRepos",
   description:
-    "Get all GitHub repositories for the user. Always use this function when the question is about programming languages, tech stack, or tools used in projects. Supports filtering and sorting (e.g., latest, most stars, most forks). And optionally including README content. If asked about 'famous' or 'best' then sort according to 'stars' and 'forks'.",
+    "Fetch the user's repository list only when the user asks for multiple projects, a project list, a comparison across projects, or an aggregate answer that cannot be answered from personal information. Do not use for a specific project; use getRepoDetails instead. Do not include README content unless the user asks something that requires the need of Readme. Supports filtering and sorting (e.g., latest, most stars, most forks). And optionally including README content. If asked about 'famous' or 'best' then sort according to 'stars' and 'forks'.",
   parameters: {
     type: Type.OBJECT,
     properties: {

@@ -7,7 +7,7 @@ import { Config } from "./types";
 export async function handleUserQuery(
   userPrompt: string,
   portfolio_config: Config,
-  history: { role: "user" | "model"; text: string }[] = []
+  history: { role: "user" | "model"; text: string }[] = [],
 ) {
   const systemMessage = `
 You are a helpful assistant about ${portfolio_config.personalInfo.name}'s professional background, skills, and projects.
@@ -28,7 +28,15 @@ Functions (do not mention):
 - getAllRepos: all repos, recent projects, languages, tech stack, tools.
 - getRepoDetails: details of a specific repo.
 
-Always use getAllRepos/getRepoDetails for questions about repos, projects, or tech. Do not reuse previous answers about projects.
+Tool-selection rules:
+- Do not call a function for greetings, general conversation, or questions answerable from personal information already provided in the prompt.
+- For a named/specific project, call getRepoDetails once. Do not call getAllRepos first.
+- For a question about multiple projects, project categories, languages, tech stack, tools, or recent/best projects, call getAllRepos once with the smallest useful limit and includeReadme=false.
+- Use includeReadme=false unless the user explicitly asks for a README, documentation, setup instructions, or an explanation that requires README content. Or asks for one specific project. 
+- Never set includeReadme=true for every project by default. If README content is requested for one project, use getRepoDetails for that project instead of fetching all project READMEs.
+- Do not call both repository functions for the same question unless the user explicitly asks for both a specific project and a broader project list.
+- Do not fetch repositories merely because the user mentions a programming language or technology if the available personal information can answer it. Fetch the project list only when project-specific evidence is needed.
+- Do not reuse previous answers as a substitute for current tool data when a tool call is required.
 `;
 
   try {
@@ -53,8 +61,8 @@ Always use getAllRepos/getRepoDetails for questions about repos, projects, or te
       portfolio_config.models?.length && portfolio_config.models.length > 0
         ? portfolio_config.models
         : portfolio_config.model
-        ? [portfolio_config.model]
-        : [];
+          ? [portfolio_config.model]
+          : [];
 
     if (!models.length) {
       return `⚠️ No AI model is configured. Please add at least one model in portfolio_config.`;
@@ -90,7 +98,7 @@ Always use getAllRepos/getRepoDetails for questions about repos, projects, or te
           const result = await executeFunction(functionCall, portfolio_config);
 
           contents.push(
-            candidateContent as { role: string; parts: { text: string }[] }
+            candidateContent as { role: string; parts: { text: string }[] },
           );
           contents.push({
             role: "user",
@@ -101,7 +109,7 @@ Always use getAllRepos/getRepoDetails for questions about repos, projects, or te
                 }" returned data. Here is the raw data: ${JSON.stringify(
                   result,
                   null,
-                  2
+                  2,
                 )}
             
 Please summarize this in a **clear and concise form** (not too short), keep it **user-friendly**, and **do not remove any links or URLs** and **use homepage links as demo links if available**, **using different phrasing than prior summaries**. Exclude unnecessary details but ensure key info, functionalities and technologies are explained. For word "repository", prefer saying "project". You may rephrase sentences and vary phrasing so responses feel fresh and dynamic. Your response style should be: ${
@@ -112,10 +120,10 @@ Please summarize this in a **clear and concise form** (not too short), keep it *
           });
         } catch (err) {
           contents.push(
-            candidateContent as { role: string; parts: { text: string }[] }
+            candidateContent as { role: string; parts: { text: string }[] },
           );
           contents.push({
-            role: "function",
+            role: "user",
             parts: [
               {
                 text: `Function "${functionCall.name}" returned an error: ${

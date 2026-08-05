@@ -25,10 +25,10 @@ async function getAllRepos(
     order = "desc",
     limit = 25,
     includeReadme = false,
-  }: GetAllReposOptions = {}
+  }: GetAllReposOptions = {},
 ): Promise<GetAllReposResult> {
   const data = await fetchGitHubData(
-    `users/${portfolio_config.githubUser}/repos`
+    `users/${portfolio_config.githubUser}/repos?per_page=100`,
   );
   let repos: SimplifiedRepo[] = data.map(simplifyRepo);
 
@@ -67,7 +67,7 @@ async function getAllRepos(
       const raw = await fetchReadme(
         portfolio_config.githubUser,
         repo.name,
-        repo.default_branch
+        repo.default_branch,
       );
       if (raw) repo.readme = limitedText(raw);
     }
@@ -78,11 +78,11 @@ async function getAllRepos(
 
 async function getRepoDetails(
   portfolio_config: Config,
-  { repoName, includeReadme = false }: GetRepoDetailsOptions
+  { repoName, includeReadme = false }: GetRepoDetailsOptions,
 ) {
   try {
     const repo = await fetchGitHubData(
-      `repos/${portfolio_config.githubUser}/${repoName}`
+      `repos/${portfolio_config.githubUser}/${repoName}`,
     );
     const simplified = simplifyRepo(repo);
 
@@ -90,7 +90,7 @@ async function getRepoDetails(
       let raw = await fetchReadme(
         portfolio_config.githubUser,
         repoName,
-        repo.default_branch
+        repo.default_branch,
       );
       if (raw) {
         simplified.readme = limitedText(raw);
@@ -112,7 +112,7 @@ async function getRepoDetails(
 
 export async function executeFunction(
   functionCall: FunctionCall,
-  portfolio_config: Config
+  portfolio_config: Config,
 ) {
   switch (functionCall.name) {
     case "getPersonalInfo":
