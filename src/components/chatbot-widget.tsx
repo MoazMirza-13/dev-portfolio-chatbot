@@ -23,12 +23,14 @@ type Size = "small" | "medium" | "large";
 interface ChatbotWidgetProps {
   position?: Position;
   size?: Size;
+  color?: string;
   config: Config;
 }
 
 export function ChatbotWidget({
   position = "right-bottom",
   size = "medium",
+  color,
   config,
 }: ChatbotWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -219,8 +221,14 @@ export function ChatbotWidget({
     }
   };
 
+  const widgetStyle = color
+    ? ({
+        "--primary": color,
+      } as React.CSSProperties)
+    : undefined;
+
   return (
-    <div className="chatbot-widget-root">
+    <div className="chatbot-widget-root" style={widgetStyle}>
       {/* Chat Window */}
       <div
         style={

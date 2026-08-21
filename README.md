@@ -138,11 +138,12 @@ This allows the chatbot to avoid overlapping with your main layout.
 
 ## Chatbot Widget Props
 
-| Prop       | Available Options                                              | Default          | Description                          |
-| ---------- | -------------------------------------------------------------- | ---------------- | ------------------------------------ |
-| `position` | `"right-bottom" \| "left-bottom" \| "right-top" \| "left-top"` | `"right-bottom"` | Position of the widget on the page   |
-| `size`     | `"small" \| "medium" \| "large"`                               | `"medium"`       | Size of the chat window              |
-| `config`   | `Config`                                                       | required         | Configuration object for the chatbot |
+| Prop       | Available Options                                                 | Default          | Description                          |
+| ---------- | ----------------------------------------------------------------- | ---------------- | ------------------------------------ |
+| `position` | `"right-bottom" \| "left-bottom" \| "right-top" \| "left-top"`    | `"right-bottom"` | Position of the widget on the page   |
+| `size`     | `"small" \| "medium" \| "large"`                                  | `"medium"`       | Size of the chat window              |
+| `color`    | CSS color value (e.g. `"#2563eb"`, `"red"`, `"rgb(37, 99, 235)"`) | theme default    | Primary color for the widget         |
+| `config`   | `Config`                                                          | required         | Configuration object for the chatbot |
 
 ---
 

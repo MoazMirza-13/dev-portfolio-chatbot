@@ -14,6 +14,7 @@ const ChatbotWidgetWC = r2wc(ChatbotWidget, {
   props: {
     position: "string",
     size: "string",
+    color: "string",
     config: "json",
   },
 });
