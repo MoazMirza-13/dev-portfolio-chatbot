@@ -14,6 +14,10 @@ interface Message {
   text: string;
   isUser: boolean;
   timestamp: Date;
+  /** Answer is still streaming. */
+  streaming?: boolean;
+  /** Status shown while data is loading. */
+  status?: string;
 }
 
 type Position = "right-bottom" | "left-bottom" | "right-top" | "left-top";
@@ -56,14 +60,27 @@ export function ChatbotWidget({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
+  const abortRef = useRef<AbortController | null>(null);
+  const streamFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
-    scrollToBottom();
+    // Keep scrolling instant while text streams.
+    const streaming = messages.some((m) => m.streaming);
+    messagesEndRef.current?.scrollIntoView({
+      behavior: streaming ? "auto" : "smooth",
+    });
   }, [messages]);
+
+  // Stop the active request if the widget unmounts.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      if (streamFrameRef.current !== null) {
+        cancelAnimationFrame(streamFrameRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!isLoading && isOpen && inputRef.current) {
@@ -72,6 +89,8 @@ export function ChatbotWidget({
   }, [isLoading, isOpen]);
 
   useEffect(() => {
+    // Save only complete messages.
+    if (messages.some((m) => m.streaming)) return;
     sessionStorage.setItem("chatMessages", JSON.stringify(messages));
   }, [messages]);
 
@@ -125,44 +144,126 @@ export function ChatbotWidget({
   const handleSendMessage = async () => {
     if (!inputValue.trim() || isLoading) return;
 
+    const prompt = inputValue;
     const userMessage: Message = {
       id: Date.now().toString(),
-      text: inputValue,
+      text: prompt,
       isUser: true,
       timestamp: new Date(),
     };
+    const botId = (Date.now() + 1).toString();
+    const botMessage: Message = {
+      id: botId,
+      text: "",
+      isUser: false,
+      timestamp: new Date(),
+      streaming: true,
+    };
 
-    const updatedMessages = [...messages, userMessage];
-    setMessages(updatedMessages);
-    setInputValue("");
-    setIsLoading(true);
+    const animateResponse = config.stream !== false;
+    let targetText = "";
+    let displayedText = "";
+    let responseFinished = false;
+    let lastRevealAt = 0;
 
-    try {
-      const chatHistory = messages.map((m) => ({
+    const chatHistory = messages
+      .filter((m) => m.text)
+      .map((m) => ({
         role: m.isUser ? "user" : "model",
         text: m.text,
       })) as { role: "user" | "model"; text: string }[];
 
-      const response = await handleUserQuery(inputValue, config, chatHistory);
+    setMessages((prev) => [...prev, userMessage, botMessage]);
+    setInputValue("");
+    setIsLoading(true);
 
-      const botMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        text: response,
-        isUser: false,
-        timestamp: new Date(),
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const updateBot = (patch: Partial<Message>) =>
+      setMessages((prev) =>
+        prev.map((m) => (m.id === botId ? { ...m, ...patch } : m)),
+      );
+
+    const animateText = () => {
+      if (!animateResponse || streamFrameRef.current !== null) return;
+
+      const tick = () => {
+        const remaining = targetText.length - displayedText.length;
+
+        if (remaining > 0) {
+          // Catch up when a large chunk creates a backlog.
+          const now = performance.now();
+          if (now - lastRevealAt < 25) {
+            streamFrameRef.current = requestAnimationFrame(tick);
+            return;
+          }
+          lastRevealAt = now;
+          const step =
+            remaining > 480 ? 6 : remaining > 240 ? 4 : remaining > 80 ? 2 : 1;
+          displayedText = targetText.slice(0, displayedText.length + step);
+          updateBot({ text: displayedText, status: undefined });
+          streamFrameRef.current = requestAnimationFrame(tick);
+          return;
+        }
+
+        if (!responseFinished) {
+          streamFrameRef.current = null;
+          return;
+        }
+
+        updateBot({ text: targetText, streaming: false, status: undefined });
+        streamFrameRef.current = null;
       };
 
-      setMessages((prev) => [...prev, botMessage]);
+      streamFrameRef.current = requestAnimationFrame(tick);
+    };
+
+    const setResponseText = (text: string) => {
+      if (!animateResponse) {
+        updateBot({ text });
+        return;
+      }
+
+      targetText = text;
+      animateText();
+    };
+
+    const finishResponse = (text: string) => {
+      if (!animateResponse) {
+        updateBot({ text, streaming: false, status: undefined });
+        return;
+      }
+
+      targetText = text;
+      responseFinished = true;
+      animateText();
+    };
+
+    try {
+      const response = await handleUserQuery(prompt, config, chatHistory, {
+        onText: setResponseText,
+        onStatus: (status) => updateBot({ status }),
+        signal: controller.signal,
+      });
+
+      finishResponse(response);
     } catch (error) {
-      const errorMessage: Message = {
-        id: (Date.now() + 1).toString(),
+      if ((error as Error).name === "AbortError") return;
+      if (streamFrameRef.current !== null) {
+        cancelAnimationFrame(streamFrameRef.current);
+        streamFrameRef.current = null;
+      }
+      updateBot({
         text: "Sorry, I encountered an error. Please try again.",
-        isUser: false,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, errorMessage]);
+        streaming: false,
+        status: undefined,
+      });
     } finally {
-      setIsLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setIsLoading(false);
+      }
     }
   };
 
@@ -174,6 +275,13 @@ export function ChatbotWidget({
   };
 
   const clearChatHistory = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    if (streamFrameRef.current !== null) {
+      cancelAnimationFrame(streamFrameRef.current);
+      streamFrameRef.current = null;
+    }
+    setIsLoading(false);
     sessionStorage.removeItem("chatMessages");
     setMessages([]);
   };
@@ -294,41 +402,28 @@ export function ChatbotWidget({
                       : "bg-muted text-muted-foreground"
                   }`}
                 >
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      a: ({ node, ...props }) => (
-                        <a
-                          {...props}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-blue-500 underline"
-                        />
-                      ),
-                    }}
-                  >
-                    {message.text}
-                  </ReactMarkdown>
+                  {message.streaming && !message.text ? (
+                    <TypingIndicator status={message.status} />
+                  ) : (
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        a: ({ node, ...props }) => (
+                          <a
+                            {...props}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-500 underline"
+                          />
+                        ),
+                      }}
+                    >
+                      {message.text}
+                    </ReactMarkdown>
+                  )}
                 </div>
               </div>
             ))}
-            {isLoading && (
-              <div className="flex justify-start">
-                <div className="bg-muted text-muted-foreground rounded-lg px-3 py-2 text-sm">
-                  <div className="flex items-center gap-1">
-                    <div className="w-2 h-2 bg-current rounded-full animate-bounce" />
-                    <div
-                      className="w-2 h-2 bg-current rounded-full animate-bounce"
-                      style={{ animationDelay: "0.1s" }}
-                    />
-                    <div
-                      className="w-2 h-2 bg-current rounded-full animate-bounce"
-                      style={{ animationDelay: "0.2s" }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -337,7 +432,7 @@ export function ChatbotWidget({
             <div className="flex gap-2">
               <Button
                 onClick={clearChatHistory}
-                disabled={isLoading || messages.length === 0}
+                disabled={messages.length === 0}
                 size="sm"
                 className="px-3 cursor-pointer"
               >
@@ -392,6 +487,25 @@ export function ChatbotWidget({
           <Bot className="w-6 h-6 text-primary-foreground" />
         </Button>
       )}
+    </div>
+  );
+}
+
+function TypingIndicator({ status }: { status?: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1">
+        <div className="w-2 h-2 bg-current rounded-full animate-bounce" />
+        <div
+          className="w-2 h-2 bg-current rounded-full animate-bounce"
+          style={{ animationDelay: "0.1s" }}
+        />
+        <div
+          className="w-2 h-2 bg-current rounded-full animate-bounce"
+          style={{ animationDelay: "0.2s" }}
+        />
+      </div>
+      {status && <span className="text-xs">{status}</span>}
     </div>
   );
 }

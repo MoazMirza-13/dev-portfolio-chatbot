@@ -41,6 +41,8 @@ export interface Config {
   githubUser: string;
   model?: string;
   models?: string[];
+  /** Enable streamed replies. Defaults to true. */
+  stream?: boolean;
   tone: string;
   personalInfo: {
     name: string;
