@@ -58,18 +58,30 @@ export function ChatbotWidget({
         ];
   });
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamFrameRef = useRef<number | null>(null);
+  const shouldAutoScrollRef = useRef(true);
 
   useEffect(() => {
-    // Keep scrolling instant while text streams.
+    if (!shouldAutoScrollRef.current) return;
+
     const streaming = messages.some((m) => m.streaming);
-    messagesEndRef.current?.scrollIntoView({
+    messagesContainerRef.current?.scrollTo({
+      top: messagesContainerRef.current.scrollHeight,
       behavior: streaming ? "auto" : "smooth",
     });
   }, [messages]);
+
+  const handleMessagesScroll = () => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight;
+    shouldAutoScrollRef.current = distanceFromBottom < 80;
+  };
 
   // Stop the active request if the widget unmounts.
   useEffect(
@@ -387,7 +399,11 @@ export function ChatbotWidget({
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 break-words">
+          <div
+            ref={messagesContainerRef}
+            onScroll={handleMessagesScroll}
+            className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4 break-words"
+          >
             {messages.map((message) => (
               <div
                 key={message.id}
@@ -424,7 +440,6 @@ export function ChatbotWidget({
                 </div>
               </div>
             ))}
-            <div ref={messagesEndRef} />
           </div>
 
           {/* Input */}
