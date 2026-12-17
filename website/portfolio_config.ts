@@ -24,6 +24,7 @@ const PERSONAL_INFO = {
 export const portfolio_config = {
   apiUrl: API_URL,
   models: MODELS,
+  stream: true,
   tone: MODEL_TONE,
   personalInfo: PERSONAL_INFO,
   githubUser: GITHUB_USER,

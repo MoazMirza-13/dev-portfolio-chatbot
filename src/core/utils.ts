@@ -144,35 +144,53 @@ export async function streamGenerateContent(
       let buffer = "";
       let finished = false;
 
+      const processEvent = (rawEvent: string) => {
+        const data = rawEvent
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n");
+
+        if (!data) return;
+
+        const event = JSON.parse(data) as {
+          parts?: ContentPart[];
+          replace?: boolean;
+          done?: boolean;
+          error?: string;
+        };
+
+        if (event.error) throw new Error(event.error);
+        if (event.replace) {
+          parts.length = 0;
+          shownText = "";
+        }
+        if (event.parts) addParts(event.parts);
+        if (event.done) finished = true;
+      };
+
+      const processBufferedEvents = () => {
+        let separator: RegExpMatchArray | null;
+        while (!finished && (separator = buffer.match(/\r?\n\r?\n/))) {
+          const boundary = separator.index ?? -1;
+          if (boundary < 0) break;
+
+          processEvent(buffer.slice(0, boundary));
+          buffer = buffer.slice(boundary + separator[0].length);
+        }
+      };
+
       while (!finished) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-
-        // SSE events are separated by a blank line.
-        let boundary;
-        while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-          const rawEvent = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-
-          const data = rawEvent
-            .split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trim())
-            .join("");
-          if (!data) continue;
-
-          const event = JSON.parse(data) as {
-            parts?: ContentPart[];
-            done?: boolean;
-            error?: string;
-          };
-
-          if (event.error) throw new Error(event.error);
-          if (event.parts) addParts(event.parts);
-          if (event.done) finished = true;
-        }
+        processBufferedEvents();
       }
+
+      // Flush a final UTF-8 sequence and accept an event without a trailing blank line.
+      buffer += decoder.decode();
+      processBufferedEvents();
+      if (!finished && buffer.trim()) processEvent(buffer);
 
       if (!finished) throw new Error("Stream ended unexpectedly");
 
@@ -181,6 +199,36 @@ export async function streamGenerateContent(
       const error = err as Error;
       if (error.name === "AbortError") throw error;
       console.error("Gemini error:", error.message);
+
+      // Recover from a truncated upstream stream with a complete response.
+      try {
+        const fallbackResponse = await fetch(apiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...options, model, stream: false }),
+          signal,
+        });
+
+        if (!fallbackResponse.ok) {
+          throw new Error(
+            `Fallback error for ${model}: ${fallbackResponse.status} ${fallbackResponse.statusText}`,
+          );
+        }
+
+        const fallbackJson = (await fallbackResponse.json()) as GenerateContentResponse;
+        const fallbackParts = (fallbackJson.candidates?.[0]?.content?.parts ??
+          []) as ContentPart[];
+
+        if (fallbackParts.length) {
+          parts.length = 0;
+          shownText = "";
+          addParts(fallbackParts);
+          return { parts, interrupted: false };
+        }
+      } catch (fallbackError) {
+        if ((fallbackError as Error).name === "AbortError") throw fallbackError;
+        console.error("Gemini fallback error:", (fallbackError as Error).message);
+      }
 
       // Keep partial text instead of restarting another model.
       if (shownText) return { parts, interrupted: true };
