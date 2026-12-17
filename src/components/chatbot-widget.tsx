@@ -206,13 +206,13 @@ export function ChatbotWidget({
         if (remaining > 0) {
           // Catch up when a large chunk creates a backlog.
           const now = performance.now();
-          if (now - lastRevealAt < 25) {
+          if (now - lastRevealAt < 20) {
             streamFrameRef.current = requestAnimationFrame(tick);
             return;
           }
           lastRevealAt = now;
           const step =
-            remaining > 480 ? 6 : remaining > 240 ? 4 : remaining > 80 ? 2 : 1;
+            remaining > 480 ? 7 : remaining > 240 ? 5 : remaining > 80 ? 3 : 2;
           displayedText = targetText.slice(0, displayedText.length + step);
           updateBot({ text: displayedText, status: undefined });
           streamFrameRef.current = requestAnimationFrame(tick);
@@ -434,7 +434,9 @@ export function ChatbotWidget({
                         ),
                       }}
                     >
-                      {message.text}
+                      {message.streaming
+                        ? getStreamingMarkdown(message.text)
+                        : message.text}
                     </ReactMarkdown>
                   )}
                 </div>
@@ -504,6 +506,30 @@ export function ChatbotWidget({
       )}
     </div>
   );
+}
+
+function getStreamingMarkdown(text: string) {
+  const withoutCompleteLinks = text.replace(
+    /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    "$1",
+  );
+  const linkStart = withoutCompleteLinks.lastIndexOf("[");
+
+  if (linkStart === -1) return withoutCompleteLinks;
+
+  const labelEnd = withoutCompleteLinks.indexOf("]", linkStart);
+  const linkLabel = withoutCompleteLinks.slice(linkStart, labelEnd === -1 ? undefined : labelEnd);
+
+  if (labelEnd === -1 && /https?:\/\//.test(linkLabel)) {
+    return withoutCompleteLinks.slice(0, linkStart);
+  }
+
+  const linkTarget = withoutCompleteLinks.slice(labelEnd + 1);
+  if (labelEnd !== -1 && linkTarget.startsWith("(") && !linkTarget.includes(")")) {
+    return withoutCompleteLinks.slice(0, linkStart);
+  }
+
+  return withoutCompleteLinks;
 }
 
 function TypingIndicator({ status }: { status?: string }) {
